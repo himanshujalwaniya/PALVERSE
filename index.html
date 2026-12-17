@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>PALVERSE v1.0</title>
+<style>
+:root{--glass:rgba(9,19,27,.76);--line:rgba(255,255,255,.2);--gold:#f4d58a}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#9bbbd0;color:#fff;font-family:system-ui,Arial;touch-action:none}
+canvas{display:block}button{font:inherit;color:#fff;border:1px solid var(--line);background:rgba(12,30,39,.82);border-radius:12px;padding:9px 12px}
+#hud{position:fixed;inset:0;pointer-events:none}.panel{background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(9px);border-radius:13px;padding:9px 12px;text-shadow:0 1px 2px #000}
+#brand{position:absolute;left:10px;top:10px;font-size:18px;font-weight:900;letter-spacing:2px}#brand small{display:block;font-size:9px;letter-spacing:1.5px;color:#bde6c4}
+#status{position:absolute;left:10px;top:66px;font-size:12px;line-height:1.65;min-width:150px}
+#quest{position:absolute;right:10px;top:10px;max-width:210px;font-size:11px;line-height:1.5}
+#clock{position:absolute;right:10px;top:112px;font-size:11px}
+#toast{position:absolute;left:50%;top:18%;transform:translateX(-50%);font-weight:800;text-align:center;max-width:85%;font-size:14px;opacity:0;transition:opacity .2s}
+#joystick{pointer-events:auto;position:absolute;left:18px;bottom:22px;width:120px;height:120px;border-radius:50%;background:#ffffff20;border:2px solid #ffffff65}
+#stick{position:absolute;left:34px;top:34px;width:48px;height:48px;border-radius:50%;background:#ffffffad}
+.action{pointer-events:auto;position:absolute;right:16px;bottom:28px;width:68px;height:68px;border-radius:50%;font-weight:800;font-size:11px}
+#interact{right:94px;bottom:108px;background:#315f48dd}#jump{right:94px;bottom:28px}#run{right:16px;bottom:108px}
+#menu{pointer-events:auto;position:absolute;right:10px;top:158px;display:flex;flex-direction:column;gap:6px}
+#menu button{font-size:11px;min-width:95px}
+#hotbar{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:5px}
+.slot{width:48px;height:48px;text-align:center;padding:4px;font-size:10px;background:#101e2bcc;border:1px solid #ffffff55;border-radius:8px}
+.slot b{display:block;font-size:18px}
+#modal{pointer-events:auto;display:none;position:absolute;inset:8% 5%;background:rgba(8,17,24,.96);border:1px solid #ffffff44;border-radius:18px;padding:16px;overflow:auto}
+#modal h2{margin:0 0 10px}#modal p{font-size:13px;color:#d5e1e5}#modal .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#modal button{min-height:44px}
+#help{position:absolute;bottom:68px;left:50%;transform:translateX(-50%);font-size:10px;white-space:nowrap;opacity:.8}
+@media(min-width:800px){#joystick{width:140px;height:140px}#stick{left:43px;top:43px}#help{font-size:12px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="hud">
+ <div id="brand" class="panel">PALVERSE <span style="color:#a8e7b1">v1.0</span><small>EXPLORE • CATCH • BUILD • SURVIVE</small></div>
+ <div id="status" class="panel">❤️ <span id="hp">100</span>/100<br>⚡ <span id="stam">100</span>/100<br>🪵 <span id="wood">0</span> &nbsp; 🪨 <span id="stone">0</span><br>🐾 Pals: <span id="pals">0</span></div>
+ <div id="quest" class="panel"><b style="color:#f7d783">WORLD JOURNAL</b><br>Explore the valley<br>Collect wood and stone<br>Find and befriend a Pal</div>
+ <div id="clock" class="panel">☀️ Day 1 · 08:00</div>
+ <div id="toast"></div>
+ <div id="joystick"><div id="stick"></div></div>
+ <button id="interact" class="action">ACTION</button><button id="jump" class="action">JUMP</button><button id="run" class="action">RUN</button>
+ <div id="menu"><button id="inventory">🎒 INVENTORY</button><button id="craft">🛠 CRAFT</button><button id="build">🏕 BUILD</button><button id="save">💾 SAVE</button></div>
+ <div id="hotbar"><div class="slot"><b>🪓</b>Tool</div><div class="slot"><b>🪵</b><span id="hbwood">0</span></div><div class="slot"><b>🪨</b><span id="hbstone">0</span></div><div class="slot"><b>🫐</b>Food</div></div>
+ <div id="help">Joystick / WASD to move · Drag to look · Get close to objects and press ACTION</div>
+ <div id="modal"><h2 id="modalTitle">Inventory</h2><div id="modalBody"></div><p>Tap outside the panel's close button to return to the world.</p><button id="close">CLOSE</button></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+const $=id=>document.getElementById(id);
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x9fc7d8); scene.fog=new THREE.Fog(0x9fc7d8,55,205);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,420);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xdff4ff,0x526348,1.55));
+const sun=new THREE.DirectionalLight(0xffedcf,2.5);sun.position.set(-55,90,45);sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);sun.shadow.camera.left=-90;sun.shadow.camera.right=90;sun.shadow.camera.top=90;sun.shadow.camera.bottom=-90;scene.add(sun);
+let seed=91273;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function terrainH(x,z){return 1.15*Math.sin(x*.035)*Math.cos(z*.04)+.75*Math.sin((x+z)*.06)+3.8*Math.exp(-((x-42)**2+(z+35)**2)/1100)+3.1*Math.exp(-((x+52)**2+(z-45)**2)/1300)}
+const terrainGeo=new THREE.PlaneGeometry(280,280,140,140);terrainGeo.rotateX(-Math.PI/2);const p=terrainGeo.attributes.position;const cols=[];
+for(let i=0;i<p.count;i++){let x=p.getX(i),z=p.getZ(i),h=terrainH(x,z);p.setY(i,h);let c=new THREE.Color(h>3.4?0x77836c:h<-.3?0x547b50:0x73985c);cols.push(c.r,c.g,c.b)}
+terrainGeo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));terrainGeo.computeVertexNormals();
+const ground=new THREE.Mesh(terrainGeo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}));ground.receiveShadow=true;scene.add(ground);
+// Water pool with animated shader-like transparent material
+const waterMat=new THREE.MeshPhysicalMaterial({color:0x4bacc3,roughness:.19,metalness:.12,clearcoat:.8,transparent:true,opacity:.88});
+const lake=new THREE.Mesh(new THREE.CircleGeometry(17,64),waterMat);lake.rotation.x=-Math.PI/2;lake.scale.set(1.45,1,1);lake.position.set(-20,terrainH(-20,15)+.12,15);scene.add(lake);
+// Mountains around distant perimeter
+const mountainMat=new THREE.MeshStandardMaterial({color:0x687c83,roughness:1});
+for(let i=0;i<24;i++){let a=i/24*Math.PI*2,r=112+rand()*12,x=Math.cos(a)*r,z=Math.sin(a)*r,h=15+rand()*23;
+ let m=new THREE.Mesh(new THREE.ConeGeometry(9+rand()*8,h,7),mountainMat);m.position.set(x,h*.43+terrainH(x,z),z);m.rotation.y=rand()*6.28;m.castShadow=true;scene.add(m);
+ let snow=new THREE.Mesh(new THREE.ConeGeometry(3.7+rand()*3, h*.24,7),new THREE.MeshStandardMaterial({color:0xe4eceb,roughness:.9}));snow.position.set(x,h*.87+terrainH(x,z),z);scene.add(snow)}
+// Forest geometry: detailed trunks, layered canopies and scattered rocks
+const bark=new THREE.MeshStandardMaterial({color:0x62432f,roughness:1}),leaf=[0x315d3e,0x3c7046,0x527e4c].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.92}));
+const rockmat=new THREE.MeshStandardMaterial({color:0x858b85,roughness:.96});
+for(let i=0;i<360;i++){let x=(rand()-.5)*250,z=(rand()-.5)*250;if(Math.hypot(x,z)<15||Math.hypot(x+20,z-15)<19)continue;let y=terrainH(x,z);
+ if(rand()<.82){let h=3.2+rand()*4.4;let tr=new THREE.Mesh(new THREE.CylinderGeometry(.16,.36,h*.48,7),bark);tr.position.set(x,y+h*.24,z);tr.castShadow=true;scene.add(tr);
+ let crown=new THREE.Mesh(new THREE.ConeGeometry(1.5+rand()*1.2,h*.65,8),leaf[Math.floor(rand()*3)]);crown.position.set(x,y+h*.68,z);crown.castShadow=true;scene.add(crown);
+ let crown2=new THREE.Mesh(new THREE.SphereGeometry(.9+rand()*.5,8,7),leaf[Math.floor(rand()*3)]);crown2.position.set(x+.35,y+h*.8,z+.1);scene.add(crown2);
+ }else{let r=.5+rand()*1.5;let rock=new THREE.Mesh(new THREE.DodecahedronGeometry(r,1),rockmat);rock.position.set(x,y+r*.45,z);rock.scale.y=.65;rock.rotation.set(rand(),rand(),rand());rock.castShadow=true;scene.add(rock)}}
+// Player stylized adventurer with pack and scarf
+const player=new THREE.Group();scene.add(player);
+const cloth=new THREE.MeshStandardMaterial({color:0x315b72,roughness:.8}),skin=new THREE.MeshStandardMaterial({color:0xc99570,roughness:.9}),dark=new THREE.MeshStandardMaterial({color:0x26323a,roughness:.9}),red=new THREE.MeshStandardMaterial({color:0x9e3430,roughness:.75});
+const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.43,.72,5,10),cloth);torso.position.y=1.15;torso.castShadow=true;player.add(torso);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.34,16,12),skin);head.position.y=1.92;head.castShadow=true;player.add(head);
+const hair=new THREE.Mesh(new THREE.SphereGeometry(.36,12,9),dark);hair.scale.set(1,.55,1);hair.position.set(0,2.1,-.04);player.add(hair);
+const pack=new THREE.Mesh(new THREE.BoxGeometry(.58,.67,.28),new THREE.MeshStandardMaterial({color:0x795637}));pack.position.set(0,1.2,.43);player.add(pack);
+const scarf=new THREE.Mesh(new THREE.BoxGeometry(.28,.75,.08),red);scarf.position.set(-.18,1.35,.55);scarf.rotation.x=-.22;player.add(scarf);
+player.position.set(0,terrainH(0,0),0);
+// Creatures: Mosskin and Emberkit, all original simple procedural models
+function makePal(color,accent){let g=new THREE.Group();let mat=new THREE.MeshStandardMaterial({color,roughness:.55}),ac=new THREE.MeshStandardMaterial({color:accent,roughness:.5});
+ let b=new THREE.Mesh(new THREE.SphereGeometry(.78,24,18),mat);b.scale.set(1,.82,1);b.position.y=.82;b.castShadow=true;g.add(b);
+ for(let s of [-1,1]){let ear=new THREE.Mesh(new THREE.ConeGeometry(.22,.65,9),mat);ear.position.set(s*.5,1.48,0);ear.rotation.z=-s*.4;g.add(ear);
+ let eye=new THREE.Mesh(new THREE.SphereGeometry(.075,12,10),dark);eye.position.set(s*.27,.98,.69);g.add(eye)}
+ let belly=new THREE.Mesh(new THREE.SphereGeometry(.42,16,12),ac);belly.scale.set(1,.8,.28);belly.position.set(0,.7,.68);g.add(belly);
+ let glow=new THREE.PointLight(color,1.1,5);glow.position.y=1;g.add(glow);return g}
+const pals=[
+ {name:'Mosskin',color:0x91d66b,accent:0xd5f2a1,x:9,z:-13,level:3,got:false},
+ {name:'Emberkit',color:0xe78b53,accent:0xffd18b,x:-32,z:28,level:5,got:false}
+];
+for(const d of pals){d.mesh=makePal(d.color,d.accent);d.mesh.position.set(d.x,terrainH(d.x,d.z),d.z);scene.add(d.mesh);
+ let ring=new THREE.Mesh(new THREE.TorusGeometry(1.12,.035,8,32),new THREE.MeshBasicMaterial({color:0xc8ff8d}));ring.rotation.x=Math.PI/2;ring.position.y=.08;d.mesh.add(ring);d.ring=ring}
+// Resource nodes
+const nodes=[];function addNode(type,x,z){let g=new THREE.Group();g.position.set(x,terrainH(x,z),z);scene.add(g);
+ if(type==='wood'){let trunk=new THREE.Mesh(new THREE.CylinderGeometry(.38,.48,2.5,8),bark);trunk.position.y=1.2;trunk.castShadow=true;g.add(trunk);let crown=new THREE.Mesh(new THREE.ConeGeometry(1.35,2.7,8),leaf[1]);crown.position.y=3.1;g.add(crown)}
+ else{let m=new THREE.Mesh(new THREE.DodecahedronGeometry(1.05,1),rockmat);m.position.y=.7;m.scale.set(1.2,.8,1);m.castShadow=true;g.add(m)}
+ nodes.push({type,x,z,mesh:g,active:true})}
+for(let i=0;i<48;i++){let x=(rand()-.5)*180,z=(rand()-.5)*180;if(Math.hypot(x,z)<13)continue;addNode(rand()<.58?'wood':'stone',x,z)}
+// Simple camp structures built by player
+const built=[];
+let inventory={wood:0,stone:0,berries:3};let caught=0,hp=100,stamina=100;
+let yaw=0,pitch=.2,joyX=0,joyY=0,run=false,jumpV=0,onGround=true;const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key===' '){doJump()}});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+const joy=$('joystick'),stick=$('stick');let joyId=null;
+function joyMove(e){let r=joy.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2,m=Math.hypot(dx,dy),lim=42;if(m>lim){dx=dx/m*lim;dy=dy/m*lim}joyX=dx/lim;joyY=dy/lim;stick.style.transform=`translate(${dx}px,${dy}px)`}
+joy.addEventListener('pointerdown',e=>{joyId=e.pointerId;joy.setPointerCapture(joyId);joyMove(e)});joy.addEventListener('pointermove',e=>{if(e.pointerId===joyId)joyMove(e)});
+function joyEnd(e){if(e.pointerId===joyId){joyId=null;joyX=joyY=0;stick.style.transform='translate(0,0)'}}joy.addEventListener('pointerup',joyEnd);joy.addEventListener('pointercancel',joyEnd);
+let lookId=null,lx=0,ly=0;renderer.domElement.addEventListener('pointerdown',e=>{lookId=e.pointerId;lx=e.clientX;ly=e.clientY;renderer.domElement.setPointerCapture(lookId)});
+renderer.domElement.addEventListener('pointermove',e=>{if(e.pointerId!==lookId)return;let dx=e.clientX-lx,dy=e.clientY-ly;lx=e.clientX;ly=e.clientY;yaw-=dx*.006;pitch=clamp(pitch+dy*.003,-.05,.7)});
+renderer.domElement.addEventListener('pointerup',e=>{if(e.pointerId===lookId)lookId=null});
+$('run').addEventListener('pointerdown',()=>run=true);['pointerup','pointercancel','pointerleave'].forEach(ev=>$('run').addEventListener(ev,()=>run=false));
+function toast(t){$('toast').textContent=t;$('toast').style.opacity=1;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').style.opacity=0,2100)}
+function updateUI(){$('hp').textContent=hp;$('stam').textContent=Math.round(stamina);$('wood').textContent=inventory.wood;$('stone').textContent=inventory.stone;$('pals').textContent=caught;$('hbwood').textContent=inventory.wood;$('hbstone').textContent=inventory.stone}
+function closestTarget(){let best=null,dist=1e9;for(const d of pals)if(!d.got){let q=Math.hypot(player.position.x-d.x,player.position.z-d.z);if(q<dist){dist=q;best={kind:'pal',data:d,dist:q}}}for(const n of nodes)if(n.active){let q=Math.hypot(player.position.x-n.x,player.position.z-n.z);if(q<dist){dist=q;best={kind:'node',data:n,dist:q}}}return best}
+function action(){let t=closestTarget();if(!t||t.dist>4.5){toast('Nothing nearby. Explore to find resources and Pals.');return}
+ if(t.kind==='pal'){t.data.got=true;scene.remove(t.data.mesh);caught++;toast(t.data.name+' joined your team!');$('quest').innerHTML='<b style="color:#f7d783">WORLD JOURNAL</b><br>Explore the valley<br>Collect wood and stone<br>Creature friends: '+caught+'/2'}
+ else{if(t.data.type==='wood')inventory.wood+=3;else inventory.stone+=2;t.data.active=false;scene.remove(t.data.mesh);toast(t.data.type==='wood'?'Collected 3 wood':'Collected 2 stone')}updateUI()}
+$('interact').onclick=action;
+function doJump(){if(onGround){jumpV=7.2;onGround=false}}
+$('jump').onclick=doJump;
+// Modal interface
+function openModal(title,html){$('modalTitle').textContent=title;$('modalBody').innerHTML=html;$('modal').style.display='block'}
+$('close').onclick=()=>$('modal').style.display='none';
+$('inventory').onclick=()=>openModal('Inventory',`<div class="grid"><div class="panel">🪵 Wood<br><b>${inventory.wood}</b></div><div class="panel">🪨 Stone<br><b>${inventory.stone}</b></div><div class="panel">🫐 Berries<br><b>${inventory.berries}</b></div><div class="panel">🐾 Pals<br><b>${caught}</b></div></div>`);
+$('craft').onclick=()=>openModal('Crafting',`<p>Crafting recipes</p><div class="grid"><button id="makeTorch">🔥 Torch<br>3 wood</button><button id="makeBerry">🫐 Gather berries<br>Explore</button></div><p>Torches are decorative in this prototype. More recipes arrive in future updates.</p>`);
+$('build').onclick=()=>openModal('Build',`<p>Build a small camp shelter.</p><button id="makeCamp">🏕 Build Camp (8 wood + 5 stone)</button><p>Place your camp near your character.</p>`);
+setTimeout(()=>{let b=$('makeTorch');if(b)b.onclick=()=>{if(inventory.wood>=3){inventory.wood-=3;toast('Torch crafted!');updateUI();$('modal').style.display='none'}else toast('Need 3 wood')};
+let c=$('makeCamp');if(c)c.onclick=()=>{if(inventory.wood<8||inventory.stone<5){toast('Need 8 wood and 5 stone');return}inventory.wood-=8;inventory.stone-=5;let g=new THREE.Group();let base=new THREE.Mesh(new THREE.CylinderGeometry(2.2,2.4,.35,8),new THREE.MeshStandardMaterial({color:0x846345}));base.position.y=.2;g.add(base);let fire=new THREE.Mesh(new THREE.ConeGeometry(.45,1.2,7),new THREE.MeshStandardMaterial({color:0xff9b36,emissive:0x8b3100,emissiveIntensity:1.4}));fire.position.y=.95;g.add(fire);g.position.set(player.position.x+Math.sin(yaw)*3,terrainH(player.position.x+Math.sin(yaw)*3,player.position.z-Math.cos(yaw)*3),player.position.z-Math.cos(yaw)*3);scene.add(g);built.push(g);$('modal').style.display='none';updateUI();toast('Camp placed!')};},0);
+$('save').onclick=()=>{let data={inventory,caught,hp,player:[player.position.x,player.position.z],pals:pals.map(p=>p.got)};try{localStorage.setItem('palverse-save-v1',JSON.stringify(data));toast('World saved on this device!')}catch(e){toast('Save unavailable in this browser')}};
+function load(){try{let d=JSON.parse(localStorage.getItem('palverse-save-v1'));if(!d)return;inventory=d.inventory||inventory;caught=d.caught||0;hp=d.hp||100;if(d.player){player.position.set(d.player[0],terrainH(d.player[0],d.player[1]),d.player[1])}if(d.pals)d.pals.forEach((v,i)=>{if(v&&!pals[i].got){pals[i].got=true;scene.remove(pals[i].mesh)}});updateUI();toast('Saved adventure loaded')}catch(e){}}
+load();updateUI();
+const clock=new THREE.Clock();const forward=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3(),target=new THREE.Vector3();
+function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;
+ let f=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)-joyY,r=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joyX;
+ forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));move.copy(forward).multiplyScalar(f).addScaledVector(right,r);if(move.lengthSq()>1)move.normalize();
+ let sprint=run&&(stamina>1)&&move.lengthSq()>.01,speed=sprint?9.5:5.3;if(sprint)stamina=Math.max(0,stamina-22*dt);else stamina=Math.min(100,stamina+13*dt);
+ player.position.addScaledVector(move,speed*dt);player.position.x=clamp(player.position.x,-132,132);player.position.z=clamp(player.position.z,-132,132);
+ jumpV-=17*dt;player.position.y+=jumpV*dt;let floor=terrainH(player.position.x,player.position.z);if(player.position.y<floor){player.position.y=floor;jumpV=0;onGround=true}
+ if(move.lengthSq()>.001)player.rotation.y=Math.atan2(-move.x,-move.z);torso.position.y=1.15+(move.lengthSq()>.001?Math.abs(Math.sin(t*11))*.06:0);
+ for(const d of pals)if(!d.got){d.mesh.position.y=terrainH(d.x,d.z)+Math.sin(t*2+d.x)*.15;d.mesh.rotation.y=Math.sin(t*.7+d.z)*.35;d.ring.rotation.z=t*.3}
+ // day/night cycle
+ let day=(t/180)%1,light=.35+.65*(.5+.5*Math.sin(day*Math.PI*2-Math.PI/2));sun.intensity=.45+2.05*light;scene.background.setRGB(.12+.5*light,.18+.58*light,.28+.55*light);scene.fog.color.copy(scene.background);
+ $('clock').textContent=(light>.45?'☀️':'🌙')+' Day 1 · '+String(Math.floor(day*24)).padStart(2,'0')+':'+String(Math.floor((day*1440)%60)).padStart(2,'0');
+ target.set(player.position.x,player.position.y+1.35,player.position.z);let dist=8.2,horiz=Math.cos(pitch)*dist;
+ camera.position.set(target.x+Math.sin(yaw)*horiz,target.y+Math.sin(pitch)*dist+1.7,target.z+Math.cos(yaw)*horiz);camera.lookAt(target);
+ renderer.render(scene,camera)}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+</script>
+</body></html>
